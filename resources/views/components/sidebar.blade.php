@@ -27,5 +27,8 @@
         MANAGEMENT
     </div>
 
-    <a href="#" class="nav-link">⚙ &nbsp; Settings</a>
+    <a href="{{ route('sender-profile.show') }}"
+    class="nav-link {{ ($activePage ?? '') === 'settings' ? 'active' : '' }}">
+        ⚙ &nbsp; Sender Profile
+    </a>
 </aside>

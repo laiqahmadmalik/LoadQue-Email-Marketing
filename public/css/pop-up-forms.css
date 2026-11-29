@@ -127,6 +127,37 @@
     color: #a0aec0;
 }
 
+
+/* SHARED INLINE FIELD VALIDATION */
+
+.contact-modal .field-error {
+    display: none;
+    margin-top: 5px;
+    color: #C93636;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.contact-modal .field-error.is-visible {
+    display: block;
+}
+
+.contact-modal .form-group input.is-invalid,
+.contact-modal .form-group select.is-invalid,
+.contact-modal .form-group textarea.is-invalid {
+    border: 1px solid #C93636 !important;
+    box-shadow: 0 0 0 2px rgba(201, 54, 54, 0.08);
+}
+
+.contact-modal .form-group input.is-invalid:focus,
+.contact-modal .form-group select.is-invalid:focus,
+.contact-modal .form-group textarea.is-invalid:focus {
+    border-color: #C93636 !important;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(201, 54, 54, 0.12);
+}
+
+
 /* VALIDATION */
 
 .contact-form-errors {

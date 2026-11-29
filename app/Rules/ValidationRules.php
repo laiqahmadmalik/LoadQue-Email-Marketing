@@ -90,7 +90,10 @@ class ValidationRules
         }
 
         // Email validation
-        if ($field === 'email' && in_array($rule, [
+        if (in_array($field, [
+            'email',
+            'reply_to_email',
+        ], true) && in_array($rule, [
             'email',
             'regex',
         ], true)) {
