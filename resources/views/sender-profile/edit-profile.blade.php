@@ -51,7 +51,12 @@
                     </div>
                 @endif
 
-                <form method="POST" action="{{ route('sender-profile.update') }}">
+                <form
+                    id="senderProfileForm"
+                    method="POST"
+                    action="{{ route('sender-profile.update') }}"
+                    data-success-url="{{ route('sender-profile.show') }}"
+                >
                     @csrf
                     @method('PUT')
 
@@ -110,6 +115,9 @@
     </main>
 
 </div>
+@include('components.confirmation')
 
+<script src="{{ asset('js/confirmation.js') }}"></script>
+<script src="{{ asset('js/sender-profile.js') }}"></script>
 </body>
 </html>

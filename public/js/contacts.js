@@ -222,11 +222,11 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             if (previousBtn) {
-                previousBtn.disabled = !result.prev_page_url;
+                previousBtn.disabled = currentPage <= 1;
             }
 
             if (nextBtn) {
-                nextBtn.disabled = !result.next_page_url;
+                nextBtn.disabled = currentPage >= lastPage;
             }
 
         } catch (error) {

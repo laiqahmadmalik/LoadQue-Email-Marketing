@@ -250,3 +250,177 @@
         padding: 15px 20px;
     }
 }
+
+/* =========================================
+   EMAIL CAMPAIGN POPUP
+========================================= */
+
+.campaign-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 1000;
+}
+
+.campaign-modal-overlay.show {
+    display: flex;
+}
+
+.campaign-modal {
+    background: #fff;
+    width: 100%;
+    max-width: 650px;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.2);
+}
+
+.campaign-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 22px 25px;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+.campaign-modal-header h2 {
+    margin: 0 0 6px;
+    font-size: 21px;
+}
+
+.campaign-modal-header p {
+    margin: 0;
+    color: #6b7280;
+    font-size: 13px;
+}
+
+.campaign-modal-close {
+    border: none;
+    background: none;
+    font-size: 27px;
+    cursor: pointer;
+    color: #6b7280;
+}
+
+.campaign-form-body {
+    padding: 25px;
+}
+
+.campaign-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+}
+
+.campaign-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.campaign-form-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #374151;
+}
+
+.campaign-form-group input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-size: 14px;
+    box-sizing: border-box;
+}
+
+.campaign-form-group input:focus {
+    outline: none;
+    border-color: #0561cc;
+}
+
+.campaign-modal .field-error {
+    color: #dc2626;
+    font-size: 12px;
+}
+
+.campaign-form-errors {
+    margin-top: 15px;
+    padding: 12px;
+    background: #fee2e2;
+    color: #991b1b;
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.campaign-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 18px 25px;
+    border-top: 1px solid #e5e7eb;
+}
+
+.campaign-cancel-btn,
+.campaign-save-btn {
+    padding: 10px 18px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.campaign-cancel-btn {
+    background: #fff;
+    border: 1px solid #d1d5db;
+    color: #374151;
+}
+
+.campaign-save-btn {
+    background: #0561cc;
+    border: 1px solid #0561cc;
+    color: #fff;
+}
+
+.campaign-save-btn:hover {
+    background: #044fa8;
+}
+
+@media (max-width: 600px) {
+    .campaign-modal {
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+
+    .campaign-modal-header,
+    .campaign-form-body,
+    .campaign-modal-footer {
+        padding: 18px;
+    }
+}
+
+.campaign-modal-overlay {
+    overflow-y: auto;
+    align-items: flex-start;
+}
+
+.campaign-modal {
+    margin: 20px auto;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+}
+
+/* Wider Create Email Campaign popup */
+.campaign-modal {
+    width: calc(100vw - 60px);
+    max-width: 1200px;
+}
+
+@media (max-width: 768px) {
+    .campaign-modal {
+        width: calc(100vw - 24px);
+    }
+}

@@ -26,6 +26,13 @@ class SenderProfile extends Model
         });
     }
 
+    // Customer account this sender profile belongs to.
+    public function customerAccount(): BelongsTo
+    {
+        return $this->belongsTo(CustomerAccount::class, 'customer_account_id');
+    }
+
+    // User who originally created or owns this sender profile.
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

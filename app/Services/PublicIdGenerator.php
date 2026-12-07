@@ -42,12 +42,13 @@ class PublicIdGenerator
                 ->first();
 
             $number = $counter->next_number;
-
+            /*
             if ($number > 999999) {
                 throw new InvalidArgumentException(
                     "The {$prefix} ID sequence has reached its limit."
                 );
             }
+                */
 
             // Advance the counter.
             DB::table('public_id_counters')

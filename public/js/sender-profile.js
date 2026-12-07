@@ -2,12 +2,18 @@
 document.addEventListener('DOMContentLoaded', function () {
 
     const form = document.getElementById('senderProfileForm');
-    const saveButton = document.getElementById('saveSenderProfileBtn');
+
+    if (!form) return;
+
+    const saveButton =
+        document.getElementById('saveSenderProfileBtn') ||
+        form.querySelector('.sender-profile-save-btn');
+
     const modalId = 'senderProfileModal';
+    const isModalForm = !!document.getElementById(modalId);
 
-    if (!form || !saveButton) return;
+    if (!saveButton) return;
 
-    // Let our application display validation errors inline.
     form.noValidate = true;
 
     const fields = ['sender_name', 'reply_to_email'];
@@ -37,7 +43,6 @@ document.addEventListener('DOMContentLoaded', function () {
         return headers;
     }
 
-    // Clear validation error for one field.
     function clearFieldError(field) {
         const input = document.getElementById(field);
         const errorElement = document.getElementById(field + '_error');
@@ -53,12 +58,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Clear all inline validation errors.
     function clearAllFieldErrors() {
         fields.forEach(clearFieldError);
     }
 
-    // Display an inline validation error.
     function showFieldError(field, message) {
         const input = document.getElementById(field);
         const errorElement = document.getElementById(field + '_error');
@@ -87,7 +90,6 @@ document.addEventListener('DOMContentLoaded', function () {
             }));
     }
 
-    // Clear an individual error when the user edits its field.
     fields.forEach(function (field) {
         const input = document.getElementById(field);
 
@@ -103,8 +105,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
         clearAllFieldErrors();
 
-        const senderName = document.getElementById('sender_name').value.trim();
-        const replyToEmail = document.getElementById('reply_to_email').value.trim();
+        const senderName = document.getElementById('sender_name')?.value.trim();
+        const replyToEmail = document.getElementById('reply_to_email')?.value.trim();
+
+        if (!senderName || !replyToEmail) {
+            AppConfirmation.error(
+                'Please complete all required fields.',
+                'Missing Information'
+            );
+            return;
+        }
+
+        const originalButtonText = saveButton.textContent;
 
         saveButton.disabled = true;
         saveButton.textContent = 'Saving...';
@@ -122,7 +134,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const result = await response.json();
 
-            if (!response.ok) {
+            if (!response.ok || result.success !== true) {
+
                 const validationErrors = getValidationErrors(result);
 
                 if (response.status === 422 && validationErrors.length > 0) {
@@ -138,7 +151,6 @@ document.addEventListener('DOMContentLoaded', function () {
                         }
                     });
 
-                    // Only show a popup if an error cannot be displayed inline.
                     if (unhandledErrors.length > 0) {
                         await AppConfirmation.messages(
                             unhandledErrors,
@@ -160,7 +172,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     );
                 } else {
                     AppConfirmation.error(
-                        'Unable to update Sender Profile.',
+                        'Unable to update Sender Profile. Please try again.',
                         'Something went wrong'
                     );
                 }
@@ -168,7 +180,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
-            PopUpForms.close(modalId);
+            if (
+                isModalForm &&
+                window.PopUpForms &&
+                typeof window.PopUpForms.close === 'function'
+            ) {
+                window.PopUpForms.close(modalId);
+            }
 
             const successMessage = Array.isArray(result.messages)
                 ? result.messages.find(item => item.type === 'success')
@@ -179,7 +197,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 'Sender Profile Updated'
             );
 
-            window.location.reload();
+            const successUrl = form.dataset.successUrl;
+
+            if (successUrl) {
+                window.location.href = successUrl;
+            } else {
+                window.location.reload();
+            }
 
         } catch (error) {
             AppConfirmation.error(
@@ -188,7 +212,7 @@ document.addEventListener('DOMContentLoaded', function () {
             );
         } finally {
             saveButton.disabled = false;
-            saveButton.textContent = 'Save Changes';
+            saveButton.textContent = originalButtonText;
         }
     });
 

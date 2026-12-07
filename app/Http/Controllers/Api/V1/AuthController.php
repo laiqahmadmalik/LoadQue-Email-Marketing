@@ -3,50 +3,73 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
     /**
-     * Display the login page.
+     * Authenticate an API user and issue a Sanctum token.
      */
-    public function showLogin()
+    public function login(Request $request): JsonResponse
     {
-        return view('auth.login');
-    }
-
-    /**
-     * Authenticate the user.
-     */
-    public function login(Request $request)
-    {
-        $credentials = $request->validate([
+        $validated = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
 
-        if (Auth::attempt($credentials, $request->boolean('remember'))) {
-            $request->session()->regenerate();
+        $user = User::where('email', $validated['email'])->first();
 
-            return redirect()->intended('/');
+        if (!$user || !Hash::check($validated['password'], $user->password)) {
+            return response()->json([
+                'message' => 'The email or password is incorrect.',
+            ], 401);
         }
 
-        return back()->withErrors([
-            'email' => 'The email or password is incorrect.',
-        ])->onlyInput('email');
+        // Platform administrators can log in without a customer account.
+        if (!$user->hasPlatformAccess()) {
+            // Customer users require an active customer account.
+            if (
+                !$user->customer_account_id ||
+                !$user->customerAccount ||
+                $user->customerAccount->status !== 'active'
+            ) {
+                return response()->json([
+                    'message' => 'Your customer account is unavailable.',
+                ], 403);
+            }
+        }
+
+        $token = $user->createToken('reachque-api')->plainTextToken;
+
+        return response()->json([
+            'message' => 'Login successful.',
+            'token_type' => 'Bearer',
+            'access_token' => $token,
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'customer_account_id' => $user->customer_account_id,
+                'platform_role' => $user->platform_role,
+                'customer_role' => $user->customer_role,
+            ],
+        ]);
     }
 
     /**
-     * Log out the user.
+     * Revoke the current API token.
      */
-    public function logout(Request $request)
+    public function logout(Request $request): JsonResponse
     {
-        Auth::logout();
+        $user = $request->user();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $user->currentAccessToken()?->delete();
 
-        return redirect('/login');
+        return response()->json([
+            'message' => 'Logout successful.',
+        ]);
     }
 }

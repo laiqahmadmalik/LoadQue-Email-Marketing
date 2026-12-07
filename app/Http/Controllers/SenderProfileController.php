@@ -14,9 +14,45 @@ use Illuminate\View\View;
 
 class SenderProfileController extends Controller
 {
+    /**
+     * Get the sender profile belonging to the user's company account.
+     */
+    private function companySenderProfile(Request $request): ?SenderProfile
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user && $user->customer_account_id !== null,
+            403
+        );
+
+        abort_unless(
+            $user->isCompanyOwner()
+            || $user->isCompanyAdmin()
+            || $user->isCustomerEmployee(),
+            403
+        );
+
+        return $user->customerAccount?->senderProfiles()->first();
+    }
+
+    /**
+     * Only the company owner and company admin can change sender settings.
+     */
+    private function authorizeSenderProfileManagement(Request $request): void
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user
+            && ($user->isCompanyOwner() || $user->isCompanyAdmin()),
+            403
+        );
+    }
+
     public function show(Request $request): View
     {
-        $senderProfile = $request->user()->senderProfile;
+        $senderProfile = $this->companySenderProfile($request);
 
         return view(
             'sender-profile.sender-profile',
@@ -26,7 +62,9 @@ class SenderProfileController extends Controller
 
     public function edit(Request $request): View
     {
-        $senderProfile = $request->user()->senderProfile;
+        $this->authorizeSenderProfileManagement($request);
+
+        $senderProfile = $this->companySenderProfile($request);
 
         abort_if(!$senderProfile, 404);
 
@@ -41,7 +79,9 @@ class SenderProfileController extends Controller
         ApplicationResponseService $responseService
     ): JsonResponse {
 
-        $senderProfile = $request->user()->senderProfile;
+        $this->authorizeSenderProfileManagement($request);
+
+        $senderProfile = $this->companySenderProfile($request);
 
         abort_if(!$senderProfile, 404);
 
@@ -111,8 +151,14 @@ class SenderProfileController extends Controller
         SenderProfile $senderProfile
     ): View|\Illuminate\Http\RedirectResponse {
 
+        $user = $request->user();
+
         abort_unless(
-            $request->user()->id === $senderProfile->user_id,
+            $user
+            && $user->customer_account_id !== null
+            && (int) $user->customer_account_id ===
+                (int) $senderProfile->customer_account_id
+            && ($user->isCompanyOwner() || $user->isCompanyAdmin()),
             403
         );
 

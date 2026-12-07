@@ -3,20 +3,36 @@
 namespace App\Services;
 
 use App\Models\Contact;
+use App\Models\ContactCategory;
+use App\Models\ContactTag;
 use Illuminate\Support\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use LogicException;
 
 class ContactDuplicateService
 {
     /**
-     * Create a contact and update duplicate indicators
-     * on the new contact and any matching contacts.
+     * Create a contact within a specific customer account.
      */
-    public function createContact(array $data): Contact
-    {
-        return DB::transaction(function () use ($data) {
 
+    public function createContact(
+        array $data,
+        int $customerAccountId,
+        array $categoryIds = [],
+        array $tagIds = []
+    ): Contact {
+        if ($customerAccountId < 1) {
+            throw new LogicException('A valid customer account is required.');
+        }
+
+        return DB::transaction(function () use (
+            $data,
+            $customerAccountId,
+            $categoryIds,
+            $tagIds
+        ) {
             $data = array_merge([
                 'broker_status' => 'active',
                 'email_status' => 'unknown',
@@ -29,51 +45,154 @@ class ContactDuplicateService
 
             $data = $this->prepareContactData($data);
 
-            $contact = Contact::create($data);
+            $contact = new Contact($data);
+
+            // Account ownership is assigned by the server.
+            $contact->customer_account_id = $customerAccountId;
+
+            $contact->save();
+
+            // Verify selected categories belong to this customer account.
+            if (!empty($categoryIds)) {
+                $validCategoryIds = ContactCategory::query()
+                    ->where('customer_account_id', $customerAccountId)
+                    ->whereIn('id', $categoryIds)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                if (count($validCategoryIds) !== count($categoryIds)) {
+                    throw (new ModelNotFoundException())
+                        ->setModel(ContactCategory::class);
+                }
+            }
+
+            // Verify selected tags belong to this customer account.
+            if (!empty($tagIds)) {
+                $validTagIds = ContactTag::query()
+                    ->where('customer_account_id', $customerAccountId)
+                    ->whereIn('id', $tagIds)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                if (count($validTagIds) !== count($tagIds)) {
+                    throw (new ModelNotFoundException())
+                     ->setModel(ContactTag::class);
+                }
+            }
+
+            // Assign selected categories.
+            if (!empty($categoryIds)) {
+                $contact->categories()->sync($categoryIds);
+            }
+
+            // Assign selected tags.
+            if (!empty($tagIds)) {
+                $contact->tags()->sync($tagIds);
+            }
 
             $affectedIds = $this->matchingContactIds($contact);
             $affectedIds->push($contact->id);
 
-            $this->recalculateDuplicates($affectedIds);
+            $this->recalculateDuplicates(
+                $affectedIds,
+                $customerAccountId
+            );
 
             return $contact->fresh();
         });
     }
 
     /**
-     * Update a contact and recalculate duplicate indicators
-     * for contacts matching either its old or new information.
+     * Update a contact and recalculate duplicates
+     * within its existing customer account.
      */
-    public function updateContact(Contact $contact, array $data): Contact
-    {
-        return DB::transaction(function () use ($contact, $data) {
+    public function updateContact(
+        Contact $contact,
+        array $data,
+        array $categoryIds = [],
+        array $tagIds = []
+    ): Contact {
+        $customerAccountId = (int) $contact->customer_account_id;
 
+        if ($customerAccountId < 1) {
+            throw new LogicException('A valid customer account is required.');
+        }
+
+        return DB::transaction(function () use (
+            $contact,
+            $data,
+            $customerAccountId,
+            $categoryIds,
+            $tagIds
+        ) {
             $contact->refresh();
+
+            // Verify selected categories belong to this customer account.
+            if (!empty($categoryIds)) {
+                $validCategoryIds = ContactCategory::query()
+                    ->where('customer_account_id', $customerAccountId)
+                    ->whereIn('id', $categoryIds)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                if (count($validCategoryIds) !== count(array_unique($categoryIds))) {
+                    throw (new ModelNotFoundException())
+                        ->setModel(ContactCategory::class);
+                }
+            }
+
+            // Verify selected tags belong to this customer account.
+            if (!empty($tagIds)) {
+                $validTagIds = ContactTag::query()
+                    ->where('customer_account_id', $customerAccountId)
+                    ->whereIn('id', $tagIds)
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
+
+                if (count($validTagIds) !== count(array_unique($tagIds))) {
+                    throw (new ModelNotFoundException())
+                        ->setModel(ContactTag::class);
+                }
+            }
 
             // Find contacts matching the old information.
             $oldMatchingIds = $this->matchingContactIds($contact);
 
             // Update contact information.
             $data = $this->prepareContactData($data);
-            $contact->update($data);
 
+            $contact->update($data);
             $contact->refresh();
+
+            // Synchronize category assignments.
+            $contact->categories()->sync($categoryIds);
+
+            // Synchronize tag assignments.
+            $contact->tags()->sync($tagIds);
 
             // Find contacts matching the new information.
             $newMatchingIds = $this->matchingContactIds($contact);
 
-            // Recalculate the edited contact and all affected contacts.
+            // Recalculate the edited contact and affected contacts.
             $affectedIds = $oldMatchingIds
                 ->merge($newMatchingIds)
                 ->push($contact->id)
                 ->unique()
                 ->values();
 
-            $this->recalculateDuplicates($affectedIds);
+            $this->recalculateDuplicates(
+                $affectedIds,
+                $customerAccountId
+            );
 
             return $contact->fresh();
         });
     }
+
 
     /**
      * Normalize submitted contact information.
@@ -89,7 +208,7 @@ class ContactDuplicateService
         if (array_key_exists('cell_phone', $data)) {
             $phone = preg_replace('/\D/', '', $data['cell_phone'] ?? '');
 
-            // Remove the North American country code if already included.
+            // Remove the North American country code if included.
             if (strlen($phone) === 11 && str_starts_with($phone, '1')) {
                 $phone = substr($phone, 1);
             }
@@ -109,7 +228,8 @@ class ContactDuplicateService
     }
 
     /**
-     * Find all active contacts matching any duplicate criterion.
+     * Find active contacts matching any duplicate criterion
+     * within the same customer account.
      */
     private function matchingContactIds(Contact $contact): Collection
     {
@@ -120,6 +240,7 @@ class ContactDuplicateService
         $postalCode = trim($contact->zip_code ?? '');
 
         return Contact::query()
+            ->where('customer_account_id', $contact->customer_account_id)
             ->where('id', '!=', $contact->id)
             ->where(function ($query) use (
                 $email,
@@ -128,7 +249,6 @@ class ContactDuplicateService
                 $brokerage,
                 $postalCode
             ) {
-                // Email match
                 if ($email !== '') {
                     $query->orWhereRaw(
                         'LOWER(TRIM(email)) = ?',
@@ -136,7 +256,6 @@ class ContactDuplicateService
                     );
                 }
 
-                // Phone match
                 if ($phone !== null) {
                     $query->orWhereRaw(
                         "REGEXP_REPLACE(COALESCE(cell_phone, ''), '[^0-9]', '') = ?",
@@ -144,7 +263,6 @@ class ContactDuplicateService
                     );
                 }
 
-                // Contact name match
                 if ($contactName !== '') {
                     $query->orWhereRaw(
                         'LOWER(TRIM(contact)) = ?',
@@ -152,7 +270,6 @@ class ContactDuplicateService
                     );
                 }
 
-                // Brokerage and postal code match
                 if ($brokerage !== '' && $postalCode !== '') {
                     $query->orWhere(function ($branchQuery) use (
                         $brokerage,
@@ -174,13 +291,17 @@ class ContactDuplicateService
     }
 
     /**
-     * Recalculate duplicate indicators for all affected contacts.
+     * Recalculate duplicate indicators only within one account.
      */
-    private function recalculateDuplicates(Collection $contactIds): void
-    {
+    private function recalculateDuplicates(
+        Collection $contactIds,
+        int $customerAccountId
+    ): void {
         foreach ($contactIds->unique() as $contactId) {
 
-            $contact = Contact::find($contactId);
+            $contact = Contact::query()
+                ->where('customer_account_id', $customerAccountId)
+                ->find($contactId);
 
             if (!$contact) {
                 continue;
@@ -192,7 +313,6 @@ class ContactDuplicateService
             $brokerage = trim($contact->brokerage_name ?? '');
             $postalCode = trim($contact->zip_code ?? '');
 
-            // Reset indicators before recalculating.
             $contact->duplicate_status = 'N';
             $contact->phone_duplicate_status = 'N';
             $contact->possible_duplicate = false;
@@ -202,6 +322,7 @@ class ContactDuplicateService
             // EMAIL DUPLICATE CHECK
             if ($email !== '') {
                 $emailExists = Contact::query()
+                    ->where('customer_account_id', $customerAccountId)
                     ->where('id', '!=', $contact->id)
                     ->whereRaw(
                         'LOWER(TRIM(email)) = ?',
@@ -217,6 +338,7 @@ class ContactDuplicateService
             // PHONE DUPLICATE CHECK
             if ($phone !== null) {
                 $phoneExists = Contact::query()
+                    ->where('customer_account_id', $customerAccountId)
                     ->where('id', '!=', $contact->id)
                     ->whereNotNull('cell_phone')
                     ->whereRaw(
@@ -234,6 +356,7 @@ class ContactDuplicateService
             // CONTACT NAME DUPLICATE CHECK
             if ($contactName !== '') {
                 $nameExists = Contact::query()
+                    ->where('customer_account_id', $customerAccountId)
                     ->where('id', '!=', $contact->id)
                     ->whereRaw(
                         'LOWER(TRIM(contact)) = ?',
@@ -250,6 +373,7 @@ class ContactDuplicateService
             // BROKERAGE + POSTAL CODE CHECK
             if ($brokerage !== '' && $postalCode !== '') {
                 $branchExists = Contact::query()
+                    ->where('customer_account_id', $customerAccountId)
                     ->where('id', '!=', $contact->id)
                     ->whereRaw(
                         'LOWER(TRIM(brokerage_name)) = ?',
@@ -267,7 +391,6 @@ class ContactDuplicateService
                 }
             }
 
-            // Rebuild notes so outdated notes are removed.
             $contact->duplicate_notes = $notes
                 ? implode('; ', array_unique($notes))
                 : null;

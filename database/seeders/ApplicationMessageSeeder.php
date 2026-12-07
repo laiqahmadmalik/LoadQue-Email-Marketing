@@ -46,6 +46,25 @@ class ApplicationMessageSeeder extends Seeder
             [701, 'error', 'You are not authorized to perform this action.'],
             [702, 'error', 'You do not have permission to access this resource.'],
 
+
+            // EMAIL CAMPAIGN MESSAGES: 1101–1199
+            [1101, 'success', 'Email campaign created successfully.'],
+            [1102, 'success', 'Email campaign updated successfully.'],
+            [1103, 'success', 'Email campaign deleted successfully.'],
+
+            [1120, 'success', 'Campaign attachment uploaded successfully.'],
+            [1121, 'success', 'Campaign attachment deleted successfully.'],
+            [1122, 'error', 'Campaign attachment could not be uploaded.'],
+            [1123, 'error', 'Campaign attachment could not be deleted.'],
+            [1124, 'error', 'The requested attachment could not be found.'],
+            [1125, 'error', 'Please select a valid file to upload.'],
+
+            [1126, 'error', 'A campaign cannot have more than 5 attachments.'],
+            [1127, 'error', 'Each attachment must be 10 MB or smaller.'],
+            [1128, 'error', 'The combined attachment size cannot exceed 20 MB.'],
+            [1129, 'error', 'This file type is not supported.'],
+
+
             // SUCCESS MESSAGES: 1001–1099
             [1001, 'success', 'Contact created successfully.'],
             [1002, 'success', 'Contact updated successfully.'],

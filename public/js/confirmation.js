@@ -17,6 +17,7 @@
     let resolver = null;
     let previousFocus = null;
     let busy = false;
+    let keepOpenOnConfirm = false;
 
     // Convert field names such as cell_phone into Cell Phone.
     function formatFieldName(field) {
@@ -138,6 +139,15 @@
         cancelBtn.style.display = showCancel ? '' : 'none';
         actions.style.display = options.showActions === false ? 'none' : '';
 
+        // Keep confirmation popup above all other popups.
+        modal.style.setProperty('z-index', '99999', 'important');
+
+        busy = false;
+
+        confirmBtn.disabled = false;
+        cancelBtn.disabled = false;
+        closeBtn.disabled = false;
+
         modal.classList.add('is-visible');
         modal.setAttribute('aria-hidden', 'false');
 
@@ -146,30 +156,49 @@
         closeBtn.focus();
     }
 
+
     function closeModal(result = false) {
         if (busy) return;
 
+        // Restore focus before hiding the modal.
+        const focusTarget =
+            previousFocus &&
+            previousFocus.isConnected &&
+            !modal.contains(previousFocus)
+                ? previousFocus
+                : null;
+
+        if (focusTarget) {
+            focusTarget.focus({ preventScroll: true });
+        }
+
+        // Ensure no element inside the modal retains focus.
+        if (modal.contains(document.activeElement)) {
+            document.activeElement.blur();
+        }
+
+        // Now safely hide the modal.
         modal.classList.remove('is-visible');
         modal.setAttribute('aria-hidden', 'true');
 
         document.body.style.overflow = '';
 
-        if (previousFocus && typeof previousFocus.focus === 'function') {
-            previousFocus.focus();
-        }
-
         const callback = resolver;
         resolver = null;
+
+        previousFocus = null;
 
         if (callback) {
             callback(result);
         }
     }
 
+
     // Confirmation popup.
     function confirm(options = {}) {
         return new Promise(resolve => {
             resolver = resolve;
+            keepOpenOnConfirm = options.keepOpenOnConfirm === true;
 
             openModal({
                 ...options,
@@ -218,6 +247,25 @@
 
     confirmBtn.addEventListener('click', function () {
         if (busy) return;
+
+        if (keepOpenOnConfirm) {
+            busy = true;
+
+            confirmBtn.disabled = true;
+            cancelBtn.disabled = true;
+            closeBtn.disabled = true;
+
+            const callback = resolver;
+            resolver = null;
+            keepOpenOnConfirm = false;
+
+            if (callback) {
+                callback(true);
+            }
+
+            return;
+        }
+
         closeModal(true);
     });
 

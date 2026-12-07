@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
+use App\Models\ContactCategory;
+use App\Models\ContactTag;
+use App\Http\Resources\Api\V1\ContactResource;
 use App\Rules\ValidationRules;
 use App\Services\ApplicationResponseService;
 use App\Services\ContactDuplicateService;
@@ -14,10 +18,14 @@ use Illuminate\Validation\Rule;
 class ContactController extends Controller
 {
     /**
-     * Display contacts with pagination, search and sorting.
+     * Display contacts belonging only to the authenticated user's account.
      */
-    public function index(Request $request): JsonResponse
+
+
+    public function index(Request $request): AnonymousResourceCollection
     {
+        $accountId = $this->accountId($request);
+
         $sortableFields = [
             'id',
             'brokerage_name',
@@ -46,6 +54,8 @@ class ContactController extends Controller
 
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
+            'category_code' => ['nullable', 'string', 'max:32'],
+            'tag_code' => ['nullable', 'string', 'max:32'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'sort_by' => [
                 'nullable',
@@ -59,8 +69,43 @@ class ContactController extends Controller
             ],
         ]);
 
-        $query = Contact::query();
+        $query = Contact::query()
+            ->with(['categories', 'tags'])
+            ->where('customer_account_id', $accountId);
 
+        // Category filter
+        if (!empty($validated['category_code'])) {
+            if ($validated['category_code'] === 'none') {
+                $query->whereDoesntHave('categories');
+            } else {
+                $category = ContactCategory::query()
+                    ->where('customer_account_id', $accountId)
+                    ->where('category_code', $validated['category_code'])
+                    ->firstOrFail();
+
+                $query->whereHas('categories', function ($q) use ($category) {
+                    $q->where('contact_categories.id', $category->id);
+                });
+            }
+        }
+
+        // Tag filter
+        if (!empty($validated['tag_code'])) {
+            if ($validated['tag_code'] === 'none') {
+                $query->whereDoesntHave('tags');
+            } else {
+                $tag = ContactTag::query()
+                    ->where('customer_account_id', $accountId)
+                    ->where('tag_code', $validated['tag_code'])
+                    ->firstOrFail();
+
+                $query->whereHas('tags', function ($q) use ($tag) {
+                    $q->where('contact_tags.id', $tag->id);
+                });
+            }
+        }
+
+        // Search
         if (!empty($validated['search'])) {
             $search = trim($validated['search']);
 
@@ -81,37 +126,64 @@ class ContactController extends Controller
             $query->orderBy('id', 'desc');
         }
 
-        $contacts = $query->paginate(
-            $validated['per_page'] ?? 25
+        return ContactResource::collection(
+            $query->paginate($validated['per_page'] ?? 25)
         );
-
-        return response()->json($contacts);
     }
 
+
+
     /**
-     * Display a single contact for editing.
+     * Display one contact belonging to the authenticated user's account.
      */
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
-        $contact = Contact::findOrFail($id);
+        $contact = Contact::query()
+            ->with(['categories', 'tags'])
+            ->where('customer_account_id', $this->accountId($request))
+            ->findOrFail($id);
 
         return response()->json([
-            'data' => $contact,
+            'data' => new ContactResource($contact),
         ]);
     }
 
     /**
-     * Store a new contact.
+     * Store a new contact in the authenticated user's account.
      */
+
+/**
+ * Store a new contact in the authenticated user's account.
+ */
     public function store(
         Request $request,
         ContactDuplicateService $duplicateService,
         ApplicationResponseService $responseService
     ): JsonResponse {
 
+        $accountId = $this->accountId($request);
+
         $validation = ValidationRules::validate(
             $request->all(),
-            $this->contactValidationRules()
+            array_merge(
+                $this->contactValidationRules(),
+                [
+                    'category_codes' => ['sometimes', 'array'],
+                    'category_codes.*' => [
+                        'required',
+                        'string',
+                        'max:32',
+                        'distinct',
+                    ],
+                    'tag_codes' => ['sometimes', 'array'],
+                    'tag_codes.*' => [
+                        'required',
+                        'string',
+                        'max:32',
+                        'distinct',
+                    ],
+                ]
+            )
         );
 
         if (!$validation['valid']) {
@@ -122,17 +194,47 @@ class ContactController extends Controller
 
         $validated = $request->only($this->contactFields());
 
-        $contact = $duplicateService->createContact($validated);
+        $categoryCodes = $request->input('category_codes', []);
+        $tagCodes = $request->input('tag_codes', []);
+
+        $categoryIds = ContactCategory::query()
+            ->where('customer_account_id', $accountId)
+            ->whereIn('category_code', $categoryCodes)
+            ->pluck('id')
+            ->all();
+
+        if (count($categoryIds) !== count($categoryCodes)) {
+            return $responseService->error(1209, 404);
+        }
+
+        $tagIds = ContactTag::query()
+            ->where('customer_account_id', $accountId)
+            ->whereIn('tag_code', $tagCodes)
+            ->pluck('id')
+            ->all();
+
+        if (count($tagIds) !== count($tagCodes)) {
+            return $responseService->error(1229, 404);
+        }
+
+        $contact = $duplicateService->createContact(
+            $validated,
+            $accountId,
+            $categoryIds,
+            $tagIds
+        );
+
+        $contact->load(['categories', 'tags']);
 
         return $responseService->success(
             1001,
-            $contact,
+            new ContactResource($contact),
             201
         );
     }
 
     /**
-     * Update an existing contact.
+     * Update a contact only if it belongs to the authenticated account.
      */
     public function update(
         Request $request,
@@ -141,11 +243,33 @@ class ContactController extends Controller
         ApplicationResponseService $responseService
     ): JsonResponse {
 
-        $contact = Contact::findOrFail($id);
+        $accountId = $this->accountId($request);
+
+        $contact = Contact::query()
+            ->where('customer_account_id', $accountId)
+            ->findOrFail($id);
 
         $validation = ValidationRules::validate(
             $request->all(),
-            $this->contactValidationRules()
+            array_merge(
+                $this->contactValidationRules(),
+                [
+                    'category_codes' => ['sometimes', 'array'],
+                    'category_codes.*' => [
+                        'required',
+                        'string',
+                        'max:32',
+                        'distinct',
+                    ],
+                    'tag_codes' => ['sometimes', 'array'],
+                    'tag_codes.*' => [
+                        'required',
+                        'string',
+                        'max:32',
+                        'distinct',
+                    ],
+                ]
+            )
         );
 
         if (!$validation['valid']) {
@@ -156,26 +280,76 @@ class ContactController extends Controller
 
         $validated = $request->only($this->contactFields());
 
+        // Preserve existing assignments if the fields are omitted.
+        $categoryIds = null;
+        $tagIds = null;
+
+        if ($request->exists('category_codes')) {
+            $categoryCodes = $request->input('category_codes', []);
+
+            $categoryIds = ContactCategory::query()
+                ->where('customer_account_id', $accountId)
+                ->whereIn('category_code', $categoryCodes)
+                ->pluck('id')
+                ->all();
+
+            if (count($categoryIds) !== count($categoryCodes)) {
+                return $responseService->error(1209, 404);
+            }
+        }
+
+        if ($request->exists('tag_codes')) {
+            $tagCodes = $request->input('tag_codes', []);
+
+            $tagIds = ContactTag::query()
+                ->where('customer_account_id', $accountId)
+                ->whereIn('tag_code', $tagCodes)
+                ->pluck('id')
+                ->all();
+
+            if (count($tagIds) !== count($tagCodes)) {
+                return $responseService->error(1229, 404);
+            }
+        }
+
+        // Preserve assignments when their fields were not submitted.
+        $categoryIds ??= $contact->categories()
+            ->pluck('contact_categories.id')
+            ->all();
+
+        $tagIds ??= $contact->tags()
+            ->pluck('contact_tags.id')
+            ->all();
+
         $contact = $duplicateService->updateContact(
             $contact,
-            $validated
+            $validated,
+            $categoryIds,
+            $tagIds
         );
+
+        $contact->load(['categories', 'tags']);
 
         return $responseService->success(
             1002,
-            $contact
+            new ContactResource($contact)
         );
     }
 
+
+
     /**
-     * Soft delete a contact.
+     * Soft delete a contact belonging to the authenticated account.
      */
     public function destroy(
+        Request $request,
         int $id,
         ApplicationResponseService $responseService
     ): JsonResponse {
 
-        $contact = Contact::findOrFail($id);
+        $contact = Contact::query()
+            ->where('customer_account_id', $this->accountId($request))
+            ->findOrFail($id);
 
         $contact->delete();
 
@@ -185,17 +359,18 @@ class ContactController extends Controller
                 'id' => $contact->id,
                 'contact_id' => $contact->contact_id,
                 'deleted_at' => $contact->deleted_at,
-                'deleted_by' => $contact->deleted_by,
             ]
         );
     }
 
     /**
-     * Display soft-deleted contacts (admin only).
+     * Display deleted contacts (account owner/admin only).
      */
-    public function deleted(Request $request): JsonResponse
+    public function deleted(Request $request): AnonymousResourceCollection
     {
-        abort_unless($request->user()->isAdmin(), 403);
+        $this->authorizeContactAdministration($request);
+
+        $accountId = $this->accountId($request);
 
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:255'],
@@ -204,6 +379,7 @@ class ContactController extends Controller
         ]);
 
         $query = Contact::onlyTrashed()
+            ->where('contacts.customer_account_id', $accountId)
             ->leftJoin('users', 'contacts.deleted_by', '=', 'users.id')
             ->select('contacts.*', 'users.name as deleted_by_name');
 
@@ -223,11 +399,11 @@ class ContactController extends Controller
             ->orderByDesc('contacts.deleted_at')
             ->paginate($validated['per_page'] ?? 25);
 
-        return response()->json($contacts);
+        return ContactResource::collection($contacts);
     }
 
     /**
-     * Restore a soft-deleted contact (admin only).
+     * Restore a deleted contact (account owner/admin only).
      */
     public function restore(
         Request $request,
@@ -235,9 +411,11 @@ class ContactController extends Controller
         ApplicationResponseService $responseService
     ): JsonResponse {
 
-        abort_unless($request->user()->isAdmin(), 403);
+        $this->authorizeContactAdministration($request);
 
-        $contact = Contact::onlyTrashed()->findOrFail($id);
+        $contact = Contact::onlyTrashed()
+            ->where('customer_account_id', $this->accountId($request))
+            ->findOrFail($id);
 
         $contact->restore();
 
@@ -252,7 +430,7 @@ class ContactController extends Controller
     }
 
     /**
-     * Permanently delete a soft-deleted contact (admin only).
+     * Permanently delete a deleted contact (account owner/admin only).
      */
     public function forceDestroy(
         Request $request,
@@ -260,9 +438,11 @@ class ContactController extends Controller
         ApplicationResponseService $responseService
     ): JsonResponse {
 
-        abort_unless($request->user()->isAdmin(), 403);
+        $this->authorizeContactAdministration($request);
 
-        $contact = Contact::onlyTrashed()->findOrFail($id);
+        $contact = Contact::onlyTrashed()
+            ->where('customer_account_id', $this->accountId($request))
+            ->findOrFail($id);
 
         $contactDetails = [
             'id' => $contact->id,
@@ -275,6 +455,36 @@ class ContactController extends Controller
         return $responseService->success(
             1006,
             $contactDetails
+        );
+    }
+
+    /**
+     * Get the authenticated user's customer account ID.
+     *
+     * Never accept this ID from a request parameter or form field.
+     */
+    private function accountId(Request $request): int
+    {
+        $accountId = $request->user()?->customer_account_id;
+
+        abort_unless($accountId, 403, 'Customer account access is required.');
+
+        return (int) $accountId;
+    }
+
+    /**
+     * Restrict deleted-contact administration to account owners/admins.
+     */
+    private function authorizeContactAdministration(Request $request): void
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user && (
+                $user->isCompanyOwner() ||
+                $user->isCompanyAdmin()
+            ),
+            403
         );
     }
 
@@ -334,6 +544,8 @@ class ContactController extends Controller
 
     /**
      * Fields allowed when creating or updating contacts.
+     *
+     * customer_account_id is deliberately excluded.
      */
     private function contactFields(): array
     {
