@@ -204,10 +204,54 @@ class ContactTagController extends Controller
         if (!$tag) {
             return $responseService->error(1229, 404);
         }
-
+        /*
         DB::transaction(function () use ($tag) {
             $tag->delete();
         });
+        */
+
+
+
+        $accountId = $this->accountId($request);
+
+        DB::transaction(function () use ($tag, $accountId) {
+
+            // First retrieve affected run IDs in a separate query.
+            $runIds = DB::table('email_campaign_audience_sources')
+                ->join(
+                    'email_campaign_runs',
+                    'email_campaign_runs.id',
+                    '=',
+                    'email_campaign_audience_sources.campaign_run_id'
+                )
+                ->join(
+                    'email_campaigns',
+                    'email_campaigns.id',
+                    '=',
+                    'email_campaign_runs.email_campaign_id'
+                )
+                ->where('email_campaigns.customer_account_id', $accountId)
+                ->where(
+                    'email_campaign_audience_sources.contact_tag_id',
+                    $tag->id
+                )
+                ->pluck('email_campaign_runs.id')
+                ->all();
+
+            if (!empty($runIds)) {
+                DB::table('email_campaign_runs')
+                    ->whereIn('id', $runIds)
+                    ->whereNull('started_at')
+                    ->whereNull('recipients_frozen_at')
+                    ->update([
+                        'audience_review_required_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            $tag->delete();
+        });
+
 
         return $responseService->success(
             1223,

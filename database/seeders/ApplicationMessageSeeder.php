@@ -51,6 +51,15 @@ class ApplicationMessageSeeder extends Seeder
             [1101, 'success', 'Email campaign created successfully.'],
             [1102, 'success', 'Email campaign updated successfully.'],
             [1103, 'success', 'Email campaign deleted successfully.'],
+            [1104, 'error', 'Email campaign could not be created.'],
+
+            [1119, 'success', 'Campaign execution started successfully.'],
+            [1130, 'error', 'This campaign run is not eligible for execution.'],
+            [1131, 'error', 'Audience review is required before execution.'],
+            [1132, 'error', 'A selected category is deleted or unavailable.'],
+            [1133, 'error', 'A selected tag is deleted or unavailable.'],
+            [1134, 'error', 'No eligible recipients were found.'],
+            [1135, 'error', 'Campaign recipients have already been frozen.'],
 
             [1120, 'success', 'Campaign attachment uploaded successfully.'],
             [1121, 'success', 'Campaign attachment deleted successfully.'],

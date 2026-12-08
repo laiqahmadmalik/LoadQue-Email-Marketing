@@ -327,10 +327,54 @@ class ContactCategoryController extends Controller
         if (!$category) {
             return $responseService->error(1209, 404);
         }
-
+        /*
         DB::transaction(function () use ($category) {
             $category->delete();
         });
+        */
+
+        $accountId = $this->accountId($request);
+
+        DB::transaction(function () use ($category, $accountId) {
+
+            // First retrieve affected run IDs in a separate query.
+            $runIds = DB::table('email_campaign_audience_sources')
+                ->join(
+                    'email_campaign_runs',
+                    'email_campaign_runs.id',
+                    '=',
+                    'email_campaign_audience_sources.campaign_run_id'
+                )
+                ->join(
+                    'email_campaigns',
+                    'email_campaigns.id',
+                    '=',
+                    'email_campaign_runs.email_campaign_id'
+                )
+                ->where('email_campaigns.customer_account_id', $accountId)
+                ->where(
+                    'email_campaign_audience_sources.contact_category_id',
+                    $category->id
+                )
+                ->pluck('email_campaign_runs.id')
+                ->all();
+
+            // Update the runs after the SELECT has completed.
+            if (!empty($runIds)) {
+                DB::table('email_campaign_runs')
+                    ->whereIn('id', $runIds)
+                    ->whereNull('started_at')
+                    ->whereNull('recipients_frozen_at')
+                    ->update([
+                        'audience_review_required_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            $category->delete();
+        });
+
+
 
         return $responseService->success(
             1203,

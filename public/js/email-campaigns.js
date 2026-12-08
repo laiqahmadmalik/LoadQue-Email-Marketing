@@ -225,12 +225,11 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             if (previousBtn) {
-                previousBtn.disabled = Number(meta.current_page || 1) <= 1;
+                previousBtn.disabled = currentPage <= 1;
             }
 
             if (nextBtn) {
-                nextBtn.disabled =
-                    Number(meta.current_page || 1) >= Number(meta.last_page || 1);
+                nextBtn.disabled = currentPage >= lastPage;
             }
 
         } catch (error) {
@@ -569,17 +568,21 @@ document.addEventListener('DOMContentLoaded', function () {
                     );
                 }
 
+                const successMessage = result.messages?.find(
+                    message => message.type === 'success'
+                )?.message || (
+                    isEditing
+                        ? 'Campaign updated successfully.'
+                        : 'Campaign saved successfully.'
+                );
+
                 if (window.AppConfirmation) {
                     await AppConfirmation.success(
-                        isEditing
-                            ? 'Your email campaign has been updated successfully.'
-                            : 'Your email campaign has been saved as a draft.',
+                        successMessage,
                         isEditing ? 'Campaign Updated' : 'Campaign Saved'
                     );
                 } else {
-                    alert(isEditing
-                        ? 'Campaign updated successfully.'
-                        : 'Campaign saved successfully.');
+                    alert(successMessage);
                 }
 
                 emailCampaignForm.reset();

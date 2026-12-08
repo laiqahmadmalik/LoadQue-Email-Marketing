@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\V1\EmailCampaignController;
 use App\Http\Controllers\Api\V1\EmailCampaignAttachmentController;
 use App\Http\Controllers\Api\V1\ContactCategoryController;
 use App\Http\Controllers\Api\V1\ContactTagController;
+use App\Http\Controllers\Api\V1\EmailCampaignAudienceController;
+use App\Http\Controllers\Api\V1\EmailCampaignExecutionController;
 
 // Authenticated user information
 Route::get('/user', function (Request $request) {
@@ -113,5 +115,20 @@ Route::middleware('auth:sanctum')->prefix('v1')->group(function () {
     Route::post('/contacts/{id}/tags', [ContactTagController::class, 'assign']);
     Route::delete('/contacts/{id}/tags/{code}', [ContactTagController::class, 'remove']);
 
+    // Email Campaign Audience
+    Route::get(
+        '/email-campaign-runs/{runId}/audience',
+        [EmailCampaignAudienceController::class, 'show']
+    )->whereNumber('runId');
+
+    Route::put(
+        '/email-campaign-runs/{runId}/audience',
+        [EmailCampaignAudienceController::class, 'update']
+    )->whereNumber('runId');
+
+    Route::post(
+    '/email-campaign-runs/{runId}/execute',
+        [EmailCampaignExecutionController::class, 'execute']
+    )->whereNumber('runId');
 
 });

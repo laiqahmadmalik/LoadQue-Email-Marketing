@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class EmailCampaign extends Model
 {
+    use SoftDeletes;
     protected $fillable = [
         'customer_account_id',
         'created_by',
@@ -40,5 +42,9 @@ class EmailCampaign extends Model
     public function attachments(): HasMany
     {
         return $this->hasMany(EmailCampaignAttachment::class);
+    }
+    public function runs(): HasMany
+    {
+        return $this->hasMany(EmailCampaignRun::class);
     }
 }
